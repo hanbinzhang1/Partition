@@ -1,0 +1,568 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3          /* the script's methodo library, kept in the temporary work area */
+4          libname methodo '.';
+NOTE: Library METHODO assigned path=..
+5          *--The main objective of this piece of code was to
+6          combine summer and winter codes together, in other words, to incoporate
+7          the small-increase/decrease peak censoring in the algorithm--*;
+8
+9          data methodo.AIRLESS;
+10         	input home $ season $ In_pm25 Out_pm25 mion hour day month year min;
+11         	datalines;
+108        ;
+109        run;
+NOTE: DATA METHODO.AIRLESS
+
+NOTE: Processing inline DATALINES (96 lines)
+
+NOTE: The data set METHODO.AIRLESS has 96 observations and 10 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+110
+111        data methodo.ro;
+112        	set methodo.AIRLESS;
+113        	date=mdy(month,day,year);
+114        	time=hms(hour,min,0);
+115        	datetime = dhms(date,hour,min,0);
+116        	mydatetime = round(datetime,60*15);
+117        	format date mmddyy. time time. datetime datetime. mydatetime datetime.;
+118        	drop month day year hour min;
+119        /*	if season = "Summer" then delete;*/
+120        run;
+NOTE: DATA METHODO.RO
+
+
+NOTE: There were 96 observations read from the data set METHODO.AIRLESS.
+NOTE: The data set METHODO.RO has 96 observations and 9 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+121
+122        proc sort data = methodo.ro; by home mydatetime season; run;
+NOTE: PROC SORT data=METHODO.RO
+
+NOTE: There were 96 observations read from the data set METHODO.RO.
+NOTE: The data set METHODO.RO has 96 observations and 9 variables.
+NOTE: PROC SORT statement used.
+123
+124        proc summary data = methodo.ro; by home mydatetime season;
+125        var In_pm25 Out_pm25;
+126        output out = methodo.thirty mean = in out;
+127        run;
+NOTE: PROC SUMMARY
+NOTE: The data set METHODO.THIRTY has 14 observations and 7 variables.
+NOTE: PROC SUMMARY statement used.
+128
+129        data methodo.new;
+130        	set methodo.thirty;
+131        	if _FREQ_ > 7;
+132        	drop _TYPE_ _FREQ_;
+133        	if in = . or out = . then delete;
+134        	if in < 0 or out < 0 then delete;
+135        	home_season = (trim(home))||"_"||season;
+136        run;
+NOTE: DATA METHODO.NEW
+
+
+NOTE: There were 14 observations read from the data set METHODO.THIRTY.
+NOTE: The data set METHODO.NEW has 10 observations and 6 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+137
+138        proc sort data = methodo.new; by home_season mydatetime; run;
+NOTE: PROC SORT data=METHODO.NEW
+
+NOTE: There were 10 observations read from the data set METHODO.NEW.
+NOTE: The data set METHODO.NEW has 10 observations and 6 variables.
+NOTE: PROC SORT statement used.
+139
+140        proc export data=methodo.new
+141            outfile='AIRLESS_RO_15min_sas_to_r.csv'
+142            dbms=csv
+143            replace;
+144        run;
+NOTE: PROC EXPORT data=METHODO.NEW outfile=AIRLESS_RO_15min_sas_to_r.csv
+
+10 records created in AIRLESS_RO_15min_sas_to_r.csv from METHODO.NEW.
+NOTE: "AIRLESS_RO_15min_sas_to_r.csv" file was successfully created.
+145
+146        data methodo.censor;
+147        	set methodo.new; by home_season;
+148
+149        	mytime = timepart(mydatetime);
+150        	format mytime time.;
+151
+152        	if mytime - lag(mytime) = (60*15) and home_season = lag(home_season) then no_gap = 1;
+153        	if mytime = hms(0,0,0) and lag(mytime) = hms(23,45,0) and home_season = lag(home_season)
+154        	then no_gap = 1;
+155
+156        	*--sort out the preparation for lag and lead--*;
+157
+158        	prev_in = lag(in);
+159        	prev_out = lag(out);
+160            prev2_out = lag2(out);
+161
+162        	if eof1=0 then
+163            set methodo.new (firstobs=2 keep=in rename=(in=in_lead1)) end=eof1;
+164            else in_lead1=.;
+165            if eof1=0 then
+166            set methodo.new (firstobs=2 keep=out rename=(out=out_lead1)) end=eof1;
+167            else out_lead1=.;
+168
+169            if eof2=0 then
+170            set methodo.new (firstobs=3 keep=in rename=(in=in_lead2)) end=eof2;
+171            else in_lead2=.;
+172            if eof2=0 then
+173            set methodo.new (firstobs=3 keep=out rename=(out=out_lead2)) end=eof2;
+174            else out_lead2=.;
+175
+176            if eof3=0 then
+177            set methodo.new (firstobs=4 keep=in rename=(in=in_lead3)) end=eof3;
+178            else in_lead3=.;
+179            if eof3=0 then
+180            set methodo.new (firstobs=4 keep=out rename=(out=out_lead3)) end=eof3;
+181            else out_lead3=.;
+182
+183            if eof4=0 then
+184            set methodo.new (firstobs=5 keep=in rename=(in=in_lead4)) end=eof4;
+185            else in_lead4=.;
+186            if eof3=0 then
+187            set methodo.new (firstobs=5 keep=out rename=(out=out_lead4)) end=eof4;
+188            else out_lead4=.;
+189
+190        	if no_gap~=1 then prev_in = . and prev_out = . and in_lead1 = .
+191        	and out_lead1 = . and in_lead2 = . and out_lead2 = . and
+192        	in_lead3 = . and out_lead3 = . and in_lead4 = . and out_lead4 = .;
+193
+194        	if first.home_season=1 then prev_in = . and prev_out = .;
+195
+196        	if last.home_season=1 then in_lead1 = . and out_lead1 = . and in_lead2 = . and out_lead2 = .
+197        	and in_lead3 = . and out_lead3 = . and in_lead4 = . and out_lead4 = .;
+198
+199        	if lag(last.home_season)=1 then in_lead2 = . and out_lead2 = . and
+200        	in_lead3 = . and out_lead3 = . and in_lead4 = . and out_lead4 = .;
+201
+202        	if lag2(last.home_season)=1 then in_lead3 = . and out_lead3 = . and
+203        	in_lead4 = . and out_lead4 = .;
+204
+205        	if eof1=0 then
+206            set methodo.new (firstobs=2 keep=home_season rename=(home_season=home_season_lead1)) end=eof1;
+207            else home_season_lead1=.;
+208
+209            if eof2=0 then
+210            set methodo.new (firstobs=3 keep=home_season rename=(home_season=home_season_lead2)) end=eof2;
+211            else home_season_lead2=.;
+212
+213            if eof2=0 then
+214            set methodo.new (firstobs=4 keep=home_season rename=(home_season=home_season_lead3)) end=eof2;
+215            else home_season_lead3=.;
+216
+217            if eof2=0 then
+218            set methodo.new (firstobs=5 keep=home_season rename=(home_season=home_season_lead4)) end=eof2;
+219            else home_season_lead4=.;
+220
+221        *------------------correct time lag effect--------------------;
+222
+223        	if first.home_season=1 then prev_in = .;
+224        	if first.home_season=1 then prev_out = .;
+225        	if first.home_season=1 then prev2_out = .;
+226
+227        	if last.home_season=1 then in_lead1 = .;
+228        	if last.home_season=1 then out_lead1 = .;
+229        	if last.home_season=1 then out_lead2 = .;
+230        	if last.home_season=1 then out_lead3 = .;
+231        	if last.home_season=1 then out_lead4 = .;
+232
+233        	if home_season_lead2 ne home_season then out_lead2 = .;
+234        	if home_season_lead2 ne home_season then out_lead3 = .;
+235        	if home_season_lead2 ne home_season then out_lead4 = .;
+236            if home_season_lead3 ne home_season then out_lead3 = .;
+237            if home_season_lead3 ne home_season then out_lead4 = .;
+238            if home_season_lead4 ne home_season then out_lead4 = .;
+239
+240        *-----------only correct lag effect when plotting ambient-------------------;
+241        	if home_season = 'R008_Summer' then out = prev_out;
+242        	if home_season = 'R161_Winter' then out = out_lead4;
+243        	if home_season = 'R162_Winter' then out = out_lead2;
+244        	if home_season = 'U010_Summer' then out = out_lead2;
+245        	if home_season = 'U097_Summer' then out = out_lead3;
+246            if home_season = 'U101_Winter' then out = out_lead4;
+247            if home_season = 'U107_Summer' then out = out_lead1;
+248        /*     if home_season = 'U117_Summer' then out = out_lead3; */
+249            if home_season = 'U163_Summer' then out = out_lead3;
+250            if home_season = 'U170_Winter' then out = out_lead2;
+251
+252            *------------------The original method (just for plot)--------------------;
+253        	if in>(1.5*prev_in) & in-prev_in> 4 & out<=(1.5*prev_out) then original = 1;
+254        	if no_gap = . or last.home_season=1 then original =.;
+255
+256            *------------------identify the "rising edge" of large peaks--------------------;
+257        	if in>(1.5*prev_in) & in-prev_in> 4 then injump=1;
+258        	if out>(1.5*prev_out) and in<out then outjump = 1;
+259
+260            *--------------classify the "continue rising" points after large peaks----------------*;
+261        	retain injump2;
+262        	if injump = 1 and outjump = . then injump2 = 1;
+263        	if in < prev_in and no_gap = 1 then injump2 =.;
+264        	if no_gap = . or last.home_season=1 then injump2 =.;
+265
+266        	if injump = 1 or injump2 = 1 then injump_either = 1;
+267        	if injump_either = 1 & outjump = . then rising_edge = 1;
+268        	if no_gap = . or last.home_season=1 then rising_edge = .;
+269
+270        	*------------------identify the "falling edge" of large peaks--------------------;
+271        	if in<(0.8*prev_in) then infall=1;
+272        	if out<(0.8*prev_out) and in<out then outfall = 1;
+273
+274        	*-------------classify the "continue falling" points after large peaks--------------;
+275        	retain infall2;
+276        	if infall = 1 and outfall = . then infall2 = 1;
+277        	if prev_in < in and in-out<0 then infall2 = .;
+278        	if no_gap = . or last.home_season=1 then infall2 =.;
+279
+280        	if infall = 1 or infall2 = 1 then infall_either = 1;
+281        	if infall_either = 1 & outfall = . then falling_edge = 1;
+282        	if no_gap = . or last.home_season=1 then falling_edge =.;
+283
+284        	*-------------------Add absolute threshold---------------------*;
+285            if (in_lead1-out_lead1>13.5 and in_lead2-out_lead2>9 and in_lead3-out_lead3>6
+286            and in-out>0) or (lag(in)-lag(out)>13.5 and lag2(in)-lag2(out)>9 and lag3(in)-lag3(out)>6)
+287            and in-out>0 then absolute = 1;
+288            if no_gap = . or last.home_season=1 then absolute =.;
+289
+290        	*--------------taking out the lag effect in rising_edge---------------;
+291        	if rising_edge = 1 & in<out & (prev_out/lag2(out) >1.25 or lag2(out)/lag3(out) >1.25
+292        	or lag3(out)/lag4(out) > 1.25)
+293        	then rising_edge = .;
+294
+295        	*--------------define event for falling edge misclassification correction
+296        	here abosolute was regarded to be error-free hence no correction needed---------------;
+297        	if rising_edge = 1 or absolute = 1 then event = 1;
+298        	if no_gap = . or last.home_season=1 then event =.;
+299
+300        	*--------------taking out the lag effect on the falling_edge---------------;
+301        	if falling_edge = 1 & in<1.5*out
+302        	and lag3(event) ^=1 and lag4(event) ^=1 and lag5(event) ^=1
+303        	and lag6(event) ^=1 and lag7(event) ^=1 and lag8(event) ^=1
+304        	and lag9(event) ^=1 and lag10(event) ^=1
+305        	then not_falling_edge = 1;
+306        	if no_gap = . or last.home_season = 1 then not_falling_edge = .;
+307
+308        	*------------------excluding/identifying the lagged out-generated indoor peaks-------------;
+309        	if (lag5(out)>1.5*lag5(in) or lag4(out)>1.5*lag4(in) or lag3(out)>1.5*lag3(in)
+310        	or lag2(out)>1.5*lag2(in) or prev_out>1.5*prev_in) and falling_edge=1
+311        	and -0.5<((in_lead1/out_lead1)-(in/out))<0.5
+312        	and -0.5<((in_lead2/out_lead2)-(in_lead1/out_lead1))<0.5
+313        	and in-out>0 then false_positive=1;
+314        	if no_gap = . or last.home_season = 1 then false_positive =.;
+315
+316        	*---classify the "continue lagging" points after identified out-generated indoor peaks---;
+317        	retain false_positive2;
+318        	if false_positive = 1 then false_positive2 = 1;
+319        	if prev_in < in then false_positive2 = .;
+320        	if no_gap = . or last.home_season = 1 then false_positive2 =.;
+321
+322            *----censor the selected data -----;
+323        	if original = 1 or rising_edge = 1  or falling_edge = 1
+324        	or absolute = 1 then censor = 1;
+325
+326        	*----solve misclassification here for different plot purposes -----;
+327            if false_positive =1 or
+328            false_positive2 = 1 or not_falling_edge = 1 then censor =.;
+329
+330            *----Get rid of unknown ---;
+331            if censor ne 1 and in-out>0 then unknown = 1;
+332            if censor ne 1 and unknown ne 1 and in > 300 then influence = 1;
+333            *--could add: for each home_season, unknown > Q3+IQR then unknown = . and censor = 1 ---;
+334
+335        *keep home_season mytime mydatetime in out amb censor;
+336        run;
+NOTE: DATA METHODO.CENSOR
+
+NOTE: Missing values were generated as a result of performing an operation on missing values.
+      Each place is given by: (Number of times) at (Line):(Column).
+      1 at 152:12   2 at 253:12   2 at 253:26   2 at 253:49   2 at 257:12   2 at 257:26   2 at 258:13   2 at 271:12   2 at 272:13   5 at 277:2   3 at 285:17   6 at 285:45   7 at 285:70   5 at 286:30   5 at 286:57   15 at 286:82   6 at 291:41   6 at 291:70   6 at 292:14   5 at 301:30   5 at 309:19   4 at 309:45   3 at 309:71   2 at 310:18   2 at 310:43   3 at 311:21   6 at 311:32   5 at 311:36   3 at 312:21   23 at 312:32   23 at 312:42   5 at 331:5
+NOTE: A missing value is less than every number, so comparisons were true for missing
+      values. To leave them out, write "not missing(x) and" before the comparison.
+      Each place is given by: (Number of times) at (Line):(Column).
+      6 at 253:7   2 at 257:7   1 at 258:8   4 at 272:8   2 at 277:13   5 at 277:28   12 at 311:42   2 at 319:13
+
+NOTE: There were 10 observations read from the data set METHODO.NEW.
+NOTE: There were 9 observations read from the data set METHODO.NEW.
+NOTE: There were 8 observations read from the data set METHODO.NEW.
+NOTE: There were 6 observations read from the data set METHODO.NEW.
+NOTE: There were 6 observations read from the data set METHODO.NEW.
+NOTE: There were 7 observations read from the data set METHODO.NEW.
+NOTE: There were 6 observations read from the data set METHODO.NEW.
+NOTE: There were 6 observations read from the data set METHODO.NEW.
+NOTE: There were 6 observations read from the data set METHODO.NEW.
+NOTE: There were 8 observations read from the data set METHODO.NEW.
+NOTE: There were 6 observations read from the data set METHODO.NEW.
+NOTE: There were 6 observations read from the data set METHODO.NEW.
+NOTE: There were 6 observations read from the data set METHODO.NEW.
+NOTE: The data set METHODO.CENSOR has 10 observations and 42 variables.
+NOTE: DATA elapsed:
+  wall  0.02 seconds
+  cpu   0.02 seconds
+337
+338        ****when using residential outdoor;
+339        /* data check; */
+340        /* 	set censor; */
+341        /* 	if censor = 1 then indoor_origin = in; */
+342        /* 	if unknown = 1 then unknown = 1; */
+343        /* run; */
+344
+345        ****when using ambient;
+346        data methodo.check;
+347        	set methodo.censor;
+348        	by home_season mydatetime;
+349        	if original = 1 then original_method = in;
+350        	if rising_edge = 1 and not_rising_edge = . then rising_edgept = in;
+351        	if rising_edge = 1 and original ne 1 then new_rising = in;
+352        	if absolute = 1 then absolutept = in;
+353        	if falling_edge =1 and false_positive =. and false_positive2 = .
+354            and not_falling_edge = . then true_falling = 1;
+355        	if absolute = 1 and original ne 1 and rising_edge ne 1 and
+356        	falling_edge ne 1 and true_falling ne 1 then new_absolute = in;
+357        	if falling_edge = 1 then falling_edgept = in;
+358        	if falling_edge = 1 and not_falling_edge = . and false_positive = .
+359        	and false_positive2 = . then new_falling = in;
+360        	if false_positive = 1 then false_positivept = in;
+361        	if false_positive2 = 1 then false_positive2pt = in;
+362        	if not_rising_edge = 1 then not_rising_edgept = in;
+363        	if not_falling_edge = 1 then not_falling_edgept = in;
+364        	if unknown = 1 then UnOrigin = in;
+365        run;
+NOTE: DATA METHODO.CHECK
+
+NOTE: Variable not_rising_edge is uninitialized.
+
+NOTE: There were 10 observations read from the data set METHODO.CENSOR.
+NOTE: The data set METHODO.CHECK has 10 observations and 56 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+366
+367        Data methodo.Inorigin (rename=(in=Inorigin out=out1))
+368             methodo.Outorigin(rename=(in=Outorigin out=out2));
+369             set methodo.censor;
+370             IF censor = '1' and unknown = '.' THEN OUTPUT methodo.Inorigin;
+371                ELSE IF censor = '.' and unknown = '.' THEN OUTPUT methodo.Outorigin;
+372        RUN;
+NOTE: DATA METHODO.INORIGIN METHODO.OUTORIGIN
+
+NOTE: Multi-output DATA step splits stream into: methodo.Inorigin methodo.Outorigin
+NOTE: Character values have been converted to numeric values at the places given by: (Line):(Column).
+      370:18   370:36   371:26   371:44
+
+NOTE: There were 10 observations read from the data set METHODO.CENSOR.
+NOTE: The data set METHODO.INORIGIN has 1 observations and 42 variables.
+NOTE: The data set METHODO.OUTORIGIN has 8 observations and 42 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+373
+374        PROC TABULATE DATA = methodo.censor;
+375           CLASS home_season;
+376           VAR in out;
+377           TABLE home_season ALL, (in Out) * (N MEAN STD);
+378           TITLE 'Summary statistics';
+379        ODS OUTPUT Table = methodo.tabout0;
+380        RUN;
+NOTE: PROC TABULATE
+381        PROC SORT DATA = methodo.tabout0;
+382          BY home_season;
+383        RUN;
+NOTE: PROC SORT data=METHODO.TABOUT0
+
+NOTE: There were 3 observations read from the data set METHODO.TABOUT0.
+NOTE: The data set METHODO.TABOUT0 has 3 observations and 7 variables.
+NOTE: PROC SORT statement used.
+384
+385        PROC TABULATE DATA = methodo.Inorigin;
+386           CLASS home_season;
+387           VAR Inorigin out1;
+388           TABLE home_season ALL, (Inorigin Out1) * (N MEAN STD);
+389           TITLE 'Summary statistics';
+390        ODS OUTPUT Table = methodo.tabout1;
+391        RUN;
+NOTE: PROC TABULATE
+392        PROC SORT DATA = methodo.tabout1;
+393          BY home_season;
+394        RUN;
+NOTE: PROC SORT data=METHODO.TABOUT1
+
+NOTE: There were 2 observations read from the data set METHODO.TABOUT1.
+NOTE: The data set METHODO.TABOUT1 has 2 observations and 7 variables.
+NOTE: PROC SORT statement used.
+395
+396        PROC TABULATE DATA = methodo.Outorigin;
+397           CLASS home_season;
+398           VAR Outorigin out2;
+399           TABLE home_season ALL, (Outorigin Out2) * (N MEAN STD);
+400           TITLE 'Summary statistics';
+401        ODS OUTPUT Table = methodo.tabout2;
+402        RUN;
+NOTE: PROC TABULATE
+403        PROC SORT DATA = methodo.tabout2;
+404          BY home_season;
+405        RUN;
+NOTE: PROC SORT data=METHODO.TABOUT2
+
+NOTE: There were 3 observations read from the data set METHODO.TABOUT2.
+NOTE: The data set METHODO.TABOUT2 has 3 observations and 7 variables.
+NOTE: PROC SORT statement used.
+406
+407        Data methodo.Unknown(rename=(in=UnOrigin out=out3));
+408             set methodo.censor;
+409             If unknown = '1' THEN OUTPUT methodo.Unknown;
+410        Run;
+NOTE: DATA METHODO.UNKNOWN
+
+NOTE: Character values have been converted to numeric values at the places given by: (Line):(Column).
+      409:19
+
+NOTE: There were 10 observations read from the data set METHODO.CENSOR.
+NOTE: The data set METHODO.UNKNOWN has 1 observations and 42 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+411
+412        PROC TABULATE DATA = methodo.Unknown;
+413           CLASS home_season;
+414           VAR UnOrigin out3;
+415           TABLE home_season ALL, (UnOrigin Out3) * (N MEAN STD);
+416           TITLE 'Summary statistics';
+417        ODS OUTPUT Table = methodo.tabout5;
+418        RUN;
+NOTE: PROC TABULATE
+419        PROC SORT DATA = methodo.tabout5;
+420          BY home_season;
+421        RUN;
+NOTE: PROC SORT data=METHODO.TABOUT5
+
+NOTE: There were 2 observations read from the data set METHODO.TABOUT5.
+NOTE: The data set METHODO.TABOUT5 has 2 observations and 7 variables.
+NOTE: PROC SORT statement used.
+422
+423        Data methodo.Influence(rename=(in=InfOrigin out=out4));
+424             set methodo.censor;
+425             IF Influence = '1' THEN OUTPUT methodo.Influence;
+426        Run;
+NOTE: DATA METHODO.INFLUENCE
+
+NOTE: Character values have been converted to numeric values at the places given by: (Line):(Column).
+      425:21
+
+NOTE: There were 10 observations read from the data set METHODO.CENSOR.
+NOTE: The data set METHODO.INFLUENCE has 0 observations and 42 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+427
+428        *only run this if there are influential data points;
+429        /* PROC TABULATE DATA = Influence;  */
+430        /*    CLASS home_season; */
+431        /*    VAR InfOrigin out4; */
+432        /*    TABLE home_season ALL, (InfOrigin Out4) * (N MEAN STD);  */
+433        /*    TITLE 'Summary statistics';  */
+434        /* ODS OUTPUT Table = tabout6; */
+435        /* RUN;  */
+436        /*  */
+437        /* PROC SORT DATA = tabout6;  */
+438        /*   BY home_season; */
+439        /* RUN; */
+440        ODS PDF FILE = 'Series.pdf';
+441        proc sgplot data = methodo.check; by home_season;
+442            SERIES X = mydatetime Y = in / lineattrs=(color=green);
+443            SERIES X = mydatetime Y = out / lineattrs=(color=brown);
+444            *SERIES X = mydatetime Y = amb / lineattrs=(color=black);
+445            SCATTER X = mydatetime Y = original_method
+446            / MARKERATTRS= (symbol=circle color=black size = 6pt);
+447            SCATTER X = mydatetime Y = new_rising
+448            / MARKERATTRS= (symbol=circlefilled color=red size = 6pt);
+449            SCATTER X = mydatetime Y = new_falling
+450            / MARKERATTRS= (symbol=circlefilled color=blue size = 6pt);
+451            SCATTER X = mydatetime Y = new_absolute
+452            / MARKERATTRS= (symbol=circlefilled color=purple size = 6pt);
+453            SCATTER X = mydatetime Y = UnOrigin/legendlabel= "unknown_origin"
+454            MARKERATTRS= (symbol=circlefilled color=yellow size = 4pt);
+455            XAXIS LABEL = ' ' labelattrs=(size = 14)valueattrs = (size=20pt);
+456            YAXIS LABEL ="PM2.5 (ug/m3)";
+457            YAXIS LABEL ="PM2.5 (ug/m3)" VALUES = (0 TO 80 BY 20)valueattrs = (size=20pt);
+458            TITLE ' ';
+459            run;
+NOTE: PROC SGPLOT data=METHODO.CHECK
+
+NOTE: Listing image output written to ./ods_output/sgplot.svg.
+NOTE: Listing image output written to ./ods_output/sgplot1.svg.
+460
+461
+462        /* proc sgplot data = check; by home_season; */
+463        /*     SERIES X = mydatetime Y = in / lineattrs=(color=green); */
+464        /*     SERIES X = mydatetime Y = out / lineattrs=(color=brown);  */
+465        /*     *SERIES X = mydatetime Y = amb / lineattrs=(color=black); */
+466        /*     SCATTER X = mydatetime Y = originalpt
+467        / MARKERATTRS= (symbol=circle color=yellow size = 10pt); */
+468        /*     SCATTER X = mydatetime Y = rising_edgept
+469        / MARKERATTRS= (symbol=circlefilled color=black size = 4pt); */
+470        /*     SCATTER X = mydatetime Y = absolutept
+471        / MARKERATTRS= (symbol=ciclefilled color=purple size = 5pt); */
+472        /*     SCATTER X = mydatetime Y = falling_edgept
+473        / MARKERATTRS= (symbol=circle color=black size = 6pt); */
+474        /*     SCATTER X = mydatetime Y = not_rising_edgept
+475        / MARKERATTRS= (symbol=square color=purple size = 8pt); */
+476        /*     SCATTER X = mydatetime Y = not_falling_edgept
+477        / MARKERATTRS= (symbol=square color=red size = 10pt); */
+478        /*     SCATTER X = mydatetime Y = false_positivept
+479        / MARKERATTRS= (symbol=diamond color=green size = 8pt); */
+480        /*     SCATTER X = mydatetime Y = false_positive2pt
+481        / MARKERATTRS= (symbol=triangle color=green size = 8pt); */
+482        /*     SCATTER X = mydatetime Y = UnOrigin/legendlabel= "unknown_origin"  */
+483        /*     MARKERATTRS= (symbol=circlefilled color=blue size = 3pt); */
+484        /*     XAXIS LABEL = ' '; */
+485        /*     YAXIS LABEL ="PM2.5 (Âµg/m3)"; */
+486        /*     TITLE ' '; */
+487        /*     run;  */
+488
+489        data methodo.calculate;
+490        	set methodo.censor;
+491        	if in =. or out = . then delete;
+492
+493        	if mydatetime - lag(mydatetime) = (60*15) and home_season = lag(home_season) then no_gap = 1;
+494        	if mytime = hms(0,0,0) and lag(mytime) = hms(23,45,0) and home_season = lag(home_season)
+495        	then no_gap = 1;
+496
+497        	prev_in = lag(in);
+498        	if no_gap~=1 then prev_in = .;
+499
+500        	if censor = 1 then do;
+501        		prev_in = .;
+502        	end;
+503
+504            if unknown = 1 then do;
+505        	   prev_in = .;
+506        	end;
+507
+508        	if influence = 1 then do;
+509        	   prev_in = .;
+510        	end;
+511
+512        	*keep home_season in out prev_in mydatetime day delta_in no_gap;
+513        run;
+NOTE: DATA METHODO.CALCULATE
+
+NOTE: Missing values were generated as a result of performing an operation on missing values.
+      Each place is given by: (Number of times) at (Line):(Column).
+      1 at 493:16
+
+NOTE: There were 10 observations read from the data set METHODO.CENSOR.
+NOTE: The data set METHODO.CALCULATE has 5 observations and 42 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+514
