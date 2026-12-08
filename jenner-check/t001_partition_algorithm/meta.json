@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_partition_algorithm",
+  "source_file": "Methodological manuscrip_v5.sas",
+  "source_blob_sha": "7a9a371beb4585cfb26d18e29ed680cdc501d483",
+  "source_commit": "22e7a8ff1450ff7f91f0953ec01cf4fb582373e0",
+  "notes": "Indoor/outdoor PM2.5 peak-classification pipeline (15-minute averaging through censoring flags and TABULATE summaries). Inline 96-row sample replaces Residential_PM.csv; library and Windows output paths made relative; script ends before the PROC REG step."
+}

@@ -1,0 +1,13 @@
+{
+  "_captured_at": "2026-12-08T03:45:00Z",
+  "_captured_run_id": "see expected/log.txt",
+  "status": "ok",
+  "exit_code": 0,
+  "log_contains": [
+    "NOTE: The data set METHODO.AIRLESS has 96 observations and 10 variables.",
+    "NOTE: The data set METHODO.THIRTY has 14 observations and 7 variables.",
+    "NOTE: The data set METHODO.NEW has 10 observations and 6 variables."
+  ],
+  "log_does_not_contain": ["ERROR:", "[JENNER-ERROR"],
+  "diagnostics": {"parse_warnings": [], "runtime_warnings": []}
+}
